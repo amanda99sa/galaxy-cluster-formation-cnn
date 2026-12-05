@@ -21,10 +21,7 @@ try:
 except ImportError:
     optuna = None
 
-
-# =====================================================
-# GLOBAL CONFIG
-# =====================================================
+#Global configuration
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 USE_PIN_MEMORY = torch.cuda.is_available()
 
@@ -32,9 +29,7 @@ max_n = None
 num_epochs = 70
 RANDOM_SEED = 65
 
-# =====================================================
-# TARGET SETTINGS
-# =====================================================
+#Adjust target parameters
 # Predict Formation_Redshift_z50 in log10(x) space.
 TARGET_RAW_COL = "Formation_Redshift_z50"
 TARGET_COL = "log_Formation_Redshift_z50"
@@ -67,9 +62,8 @@ print(f"TARGET_COL = {TARGET_COL}", flush=True)
 print("TARGET_TRANSFORM = log10(x)", flush=True)
 
 
-# =====================================================
-# DATASET PATHS
-# =====================================================
+#Dataset paths
+
 data_dir = os.environ.get("TNG_DATA_DIR", "data")
 image_path_300 = os.environ.get("TNG300_IMAGE_DIR", os.path.join(data_dir, "300-1"))
 image_path_cluster = os.environ.get("TNG_CLUSTER_IMAGE_DIR", os.path.join(data_dir, "cluster"))
@@ -82,10 +76,6 @@ g_max = None
 meta_mean = None
 meta_std = None
 
-
-# =====================================================
-# REPRODUCIBILITY
-# =====================================================
 def set_seed(seed=RANDOM_SEED):
     random.seed(seed)
     np.random.seed(seed)
@@ -94,9 +84,7 @@ def set_seed(seed=RANDOM_SEED):
         torch.cuda.manual_seed_all(seed)
 
 
-# =====================================================
-# DATA LOADING HELPERS
-# =====================================================
+
 def dataset_name_from_base(base):
     return "tng300" if base == image_path_300 else "tngcluster"
 
@@ -185,9 +173,8 @@ def validate_paths_parallel(paths, nproc=None):
     return valid_flags
 
 
-# =====================================================
-# SCALING
-# =====================================================
+#Scale targets 
+
 def scale_target(x, g_min_val, g_max_val):
     x = x.astype(np.float32)
     denom = g_max_val - g_min_val
@@ -204,9 +191,8 @@ def unscale_sigma_target(sigma_scaled, g_min_val, g_max_val):
     return sigma_scaled * (g_max_val - g_min_val) / 2.0
 
 
-# =====================================================
-# AUGMENTATION
-# =====================================================
+#Augmentation of images
+
 def augment_90(img: torch.Tensor) -> torch.Tensor:
     k = random.randint(0, 3)
     img = torch.rot90(img, k, dims=(-2, -1))
@@ -282,9 +268,8 @@ class Images(Dataset):
         )
 
 
-# =====================================================
-# MODEL BLOCKS
-# =====================================================
+#Residualblocks A and B
+
 class ResidualBlockA(nn.Module):
     def __init__(self, in_channels, f=64):
         super().__init__()
@@ -321,9 +306,8 @@ class ResidualBlockB(nn.Module):
         return self.act2(out + self.skip(x))
 
 
-# =====================================================
-# DYNAMIC ARCHITECTURE
-# =====================================================
+#Architecture of network
+
 class ConvNet(nn.Module):
     def __init__(
         self,
@@ -395,8 +379,6 @@ class ConvNet(nn.Module):
 
     @staticmethod
     def make_block_pattern(n_blocks):
-        # Preserves your old/deep pattern behavior when n_blocks=16:
-        # A A A B A A A B A A A A A B A A
         pattern = []
         for i in range(n_blocks):
             if i in [3, 7, 13]:
@@ -427,9 +409,8 @@ class ConvNet(nn.Module):
         return torch.cat([mean, log_var], dim=1)
 
 
-# =====================================================
-# LOSSES
-# =====================================================
+#Loss functions
+
 def tilt_penalized_loss(y_pred, y_true, alpha=1):
     pred = y_pred[:, 0:1]
     base = F.smooth_l1_loss(pred, y_true, reduction="none")
@@ -463,9 +444,6 @@ def combined_loss(y_pred, y_true, l1_w=1.5):
 loss_function = combined_loss
 
 
-# =====================================================
-# DATALOADER / SAMPLER
-# =====================================================
 def make_loader_kwargs():
     loader_kwargs = dict(
         num_workers=n_workers,
@@ -496,10 +474,8 @@ def build_sampler(train_dataset, sampler_bins, sampler_alpha):
         replacement=True,
     )
 
+#Hyperparameters 
 
-# =====================================================
-# HYPERPARAMETERS
-# =====================================================
 def default_arch_params():
     # Default = your old/deep, image-heavy head:
     # n_blocks=16 and 112 image + 16 meta = total 128.
@@ -564,9 +540,8 @@ def make_model_from_hparams(hparams):
     ).to(device)
 
 
-# =====================================================
-# TRAIN / EVALUATE CORE
-# =====================================================
+#Training and evaluation
+
 def train_epoch(model, train_loader, optimizer, epoch, device):
     model.train()
     losses = []
@@ -679,9 +654,6 @@ def train(model, train_loader, val_loader, hparams, num_epochs, device,early_sto
     return t_losses, v_losses
 
 
-# =====================================================
-# OPTUNA OBJECTIVES
-# =====================================================
 def require_optuna():
     if optuna is None:
         raise ImportError("Optuna is not installed in this environment.")
@@ -867,9 +839,7 @@ def objective_sampler(trial, train_dataset, val_dataset):
     return best_val_loss
 
 
-# =====================================================
-# PLOTS / METRICS
-# =====================================================
+#Metrics and plots for evaluation
 def r2_score(y_true, y_pred):
     ss_res = np.sum((y_true - y_pred) ** 2)
     ss_tot = np.sum((y_true - np.mean(y_true)) ** 2)
@@ -1056,10 +1026,6 @@ def fit_linear_calibration(y_true, y_pred):
 def apply_linear_calibration(y_pred, a, b):
     return a * y_pred + b
 
-
-# =====================================================
-# CROSS-VALIDATION
-# =====================================================
 def set_fold_scaling_from_train_df(train_part_df):
     global g_min, g_max, meta_mean, meta_std
 
@@ -1304,9 +1270,8 @@ def run_cross_validation(df, train_df, val_df, test_df):
     print("Saved cross_validation_results_z50_log10.csv")
 
 
-# =====================================================
-# DATA PREPARATION
-# =====================================================
+#Data preparation 
+
 def prepare_data():
     global g_min, g_max, meta_mean, meta_std
 
@@ -1388,9 +1353,8 @@ def prepare_data():
     return df, train_df, val_df, test_df
 
 
-# =====================================================
-# EVAL MODE
-# =====================================================
+#Evaluation mode
+
 def run_eval(train_df, val_df, test_df, ckpt_path="best_model_z50_log10.pt", calibration_mode="none"):
     global g_min, g_max, meta_mean, meta_std
 
@@ -1531,9 +1495,8 @@ def run_eval(train_df, val_df, test_df, ckpt_path="best_model_z50_log10.pt", cal
         )
 
 
-# =====================================================
-# MAIN
-# =====================================================
+#Main 
+
 def main():
     set_seed(RANDOM_SEED)
 
