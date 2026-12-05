@@ -1,0 +1,13 @@
+{
+  "lr": 2.5459830572977953e-05,
+  "dropout": 0.09915047150873595,
+  "weight_decay": 9.190476500185146e-07,
+  "sampler_alpha": 0.1777813841335723,
+  "sampler_bins": 13,
+  "batch_size": 16,
+  "n_blocks": 16,
+  "total_hidden": 256,
+  "meta_hidden": 32,
+  "fc_depth": 1,
+  "fc_width": 32
+}
